@@ -32,8 +32,8 @@ def run_web():
     app_web.run(host="0.0.0.0", port=port)
 
 # ========== SETTINGS ==========
-BOT_TOKEN = os.getenv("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", "")
-GITHUB_TOKEN = os.getenv("9245367961:AAHJ2Rj0iLICm-gIolVDkchORea9xuNEy5k", "")
+BOT_TOKEN = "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", "")
+GITHUB_TOKEN = "9245367961:AAHJ2Rj0iLICm-gIolVDkchORea9xuNEy5k", "")
 GITHUB_OWNER = "hsain682"
 GITHUB_REPO = "hussein9"
 GITHUB_BRANCH = "main"
