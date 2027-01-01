@@ -81,10 +81,7 @@ def load_data():
 
     except Exception as error:
         print("DATA LOAD ERROR:", repr(error))
-        raise RuntimeError(
-            "تعذر قراءة data.json. لم يتم استبدال الملف حفاظاً على بياناتك."
-        )
-
+        raise RuntimeError("تعذر قراءة data.json حفاظاً على بياناتك.")
 
 data = load_data()
 
@@ -94,12 +91,7 @@ def save_data():
         temp_file = DATA_FILE + ".tmp"
 
         with open(temp_file, "w", encoding="utf-8") as file:
-            json.dump(
-                data,
-                file,
-                ensure_ascii=False,
-                indent=2,
-            )
+            json.dump(data, file, ensure_ascii=False, indent=2)
             file.flush()
             os.fsync(file.fileno())
 
@@ -121,7 +113,6 @@ def ensure_user(user_id):
             save_data()
 
         user = data["users"][uid]
-
         user.setdefault("points", 0)
         user.setdefault("last_gift", 0)
         user.setdefault("referrals", [])
@@ -133,17 +124,15 @@ def ensure_user(user_id):
 
 def get_points(user_id):
     with data_lock:
-        user = ensure_user(user_id)
-        return int(user["points"])
+        return int(ensure_user(user_id)["points"])
 
 
 def is_vip(user_id):
-    return (
-        int(user_id) == OWNER_ID
-        or str(user_id) in [
-            str(x) for x in data.get("vip", [])
-        ]
-    )
+    with data_lock:
+        return (
+            int(user_id) == OWNER_ID
+            or str(user_id) in [str(x) for x in data.get("vip", [])]
+        )
 
 
 def add_points(user_id, amount):
@@ -158,18 +147,11 @@ def add_points(user_id, amount):
 
 def subscription_keyboard():
     return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton(
-                "📢 اشترك بالقناة",
-                url=CHANNEL_URL,
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                "✅ تحققت من الاشتراك",
-                callback_data="check_subscription",
-            )
-        ],
+        [InlineKeyboardButton("📢 اشترك بالقناة", url=CHANNEL_URL)],
+        [InlineKeyboardButton(
+            "✅ تحققت من الاشتراك",
+            callback_data="check_subscription"
+        )],
     ])
 
 
@@ -199,7 +181,6 @@ async def subscription_guard(update, context):
     if not user:
         return
 
-    # السماح بزر التحقق بالوصول إلى معالجه
     if (
         update.callback_query
         and update.callback_query.data == "check_subscription"
@@ -209,8 +190,6 @@ async def subscription_guard(update, context):
     if await is_subscribed(user.id, context.bot):
         return
 
-    keyboard = subscription_keyboard()
-
     try:
         if update.callback_query:
             await update.callback_query.answer(
@@ -218,17 +197,18 @@ async def subscription_guard(update, context):
                 show_alert=True,
             )
 
-            await update.callback_query.message.reply_text(
-                "🔒 الاشتراك بالقناة إجباري لاستخدام البوت.\n\n"
-                "اشترك بالقناة ثم اضغط تحقق.",
-                reply_markup=keyboard,
-            )
+            if update.callback_query.message:
+                await update.callback_query.message.reply_text(
+                    "🔒 الاشتراك بالقناة إجباري.\n"
+                    "اشترك ثم اضغط تحقق.",
+                    reply_markup=subscription_keyboard(),
+                )
 
         elif update.effective_message:
             await update.effective_message.reply_text(
-                "🔒 يجب الاشتراك بقناتنا أولاً.\n\n"
-                "📢 اشترك بالقناة ثم اضغط زر التحقق.",
-                reply_markup=keyboard,
+                "🔒 يجب الاشتراك بالقناة أولاً.\n"
+                "اشترك ثم اضغط زر التحقق.",
+                reply_markup=subscription_keyboard(),
             )
 
     finally:
@@ -241,13 +221,13 @@ async def check_subscription_button(update, context):
 
     if await is_subscribed(query.from_user.id, context.bot):
         await query.message.reply_text(
-            "✅ تم التحقق من اشتراكك بنجاح!\n\n"
+            "✅ تم التحقق من اشتراكك!\n"
             "أرسل /start لفتح القائمة الرئيسية."
         )
     else:
         await query.message.reply_text(
-            "❌ لم يتم العثور على اشتراكك.\n\n"
-            "اشترك بالقناة أولاً ثم أعد التحقق.",
+            "❌ لم يتم العثور على اشتراكك.\n"
+            "اشترك بالقناة ثم أعد التحقق.",
             reply_markup=subscription_keyboard(),
         )
 
@@ -267,14 +247,9 @@ def main_keyboard(user_id):
     ]
 
     if int(user_id) == OWNER_ID:
-        rows.append([
-            KeyboardButton("🛠 لوحة التحكم")
-        ])
+        rows.append([KeyboardButton("🛠 لوحة التحكم")])
 
-    return ReplyKeyboardMarkup(
-        rows,
-        resize_keyboard=True,
-    )
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
 
 def admin_keyboard():
@@ -299,12 +274,10 @@ def admin_keyboard():
 
 def points_keyboard():
     return ReplyKeyboardMarkup(
-        [
-            [
-                KeyboardButton("🎁 هدية يومية"),
-                KeyboardButton("👥 دعوة صديق"),
-            ]
-        ],
+        [[
+            KeyboardButton("🎁 هدية يومية"),
+            KeyboardButton("👥 دعوة صديق"),
+        ]],
         resize_keyboard=True,
     )
 
@@ -334,9 +307,7 @@ async def process_referral(update, context, new_user_id, payload):
 
         referrer = ensure_user(referrer_id)
 
-        if str(new_user_id) in [
-            str(x) for x in referrer["referrals"]
-        ]:
+        if str(new_user_id) in [str(x) for x in referrer["referrals"]]:
             return
 
         new_user["referred_by"] = referrer_id
@@ -351,7 +322,7 @@ async def process_referral(update, context, new_user_id, payload):
             chat_id=referrer_id,
             text=(
                 "🎉 صديقك دخل من رابطك!\n"
-                "حصلت على 1 نقطة!\n"
+                "حصلت على نقطة واحدة.\n"
                 f"نقاطك: {current_points}"
             ),
         )
@@ -391,7 +362,7 @@ async def daily_gift(update, context):
         await update.message.reply_text(message)
     else:
         await update.message.reply_text(
-            "🎁 حصلت على 1 نقطة!\n"
+            "🎁 حصلت على نقطة واحدة!\n"
             f"نقاطك الحالية: {points}"
         )
 
@@ -417,7 +388,6 @@ def health():
 
 def run_web():
     port = int(os.environ.get("PORT", 10000))
-
     web.run(
         host="0.0.0.0",
         port=port,
@@ -430,9 +400,7 @@ def run_web():
 
 def github_api(endpoint, method="GET", data=None):
     if not GITHUB_TOKEN:
-        raise Exception(
-            "GITHUB_TOKEN غير موجود في Render Environment."
-        )
+        raise Exception("GITHUB_TOKEN غير موجود في Render.")
 
     url = "https://api.github.com" + endpoint
 
@@ -462,19 +430,11 @@ def github_api(endpoint, method="GET", data=None):
             return json.loads(raw) if raw else {}
 
     except urllib.error.HTTPError as error:
-        detail = error.read().decode(
-            "utf-8",
-            errors="replace",
-        )
-
-        raise Exception(
-            f"GitHub HTTP {error.code}: {detail[:500]}"
-        )
+        detail = error.read().decode("utf-8", errors="replace")
+        raise Exception(f"GitHub HTTP {error.code}: {detail[:500]}")
 
     except urllib.error.URLError as error:
-        raise Exception(
-            f"تعذر الاتصال بـ GitHub: {error.reason}"
-        )
+        raise Exception(f"تعذر الاتصال بـ GitHub: {error.reason}")
 
 
 # ========== ZIP SECURITY ==========
@@ -492,9 +452,7 @@ def safe_zip_files(zip_path):
         entries = archive.infolist()
 
         if len(entries) > MAX_FILES:
-            raise Exception(
-                "الملف يحتوي على ملفات كثيرة جداً."
-            )
+            raise Exception("الملف يحتوي على ملفات كثيرة جداً.")
 
         for item in entries:
             name = item.filename.replace("\\", "/")
@@ -507,21 +465,16 @@ def safe_zip_files(zip_path):
             if path.is_absolute() or ".." in path.parts:
                 raise Exception("مسار غير آمن داخل ZIP.")
 
-            if not path.parts:
-                continue
-
-            if item.is_dir():
+            if not path.parts or item.is_dir():
                 continue
 
             mode = item.external_attr >> 16
 
             if stat.S_ISLNK(mode):
-                raise Exception("الروابط الرمزية غير مسموحة داخل ZIP.")
+                raise Exception("الروابط الرمزية غير مسموحة.")
 
             if path.suffix.lower() in forbidden:
-                raise Exception(
-                    f"نوع الملف غير مسموح: {path.suffix}"
-                )
+                raise Exception(f"نوع الملف غير مسموح: {path.suffix}")
 
             if item.file_size > MAX_TOTAL_SIZE:
                 raise Exception("حجم ملف داخلي كبير جداً.")
@@ -529,9 +482,7 @@ def safe_zip_files(zip_path):
             total_size += item.file_size
 
             if total_size > MAX_TOTAL_SIZE:
-                raise Exception(
-                    "حجم الملفات بعد فك الضغط كبير جداً."
-                )
+                raise Exception("حجم الملفات بعد فك الضغط كبير جداً.")
 
             if item.file_size > 0 and item.compress_size == 0:
                 raise Exception("ملف مضغوط غير صالح.")
@@ -551,29 +502,22 @@ def safe_zip_files(zip_path):
             files[clean_name] = content
 
     names = list(files.keys())
-
-    first_parts = {
-        name.split("/")[0]
-        for name in names
-    }
+    first_parts = {name.split("/")[0] for name in names}
 
     if len(first_parts) == 1:
         root = next(iter(first_parts))
 
         if all("/" in name for name in names):
             prefix = root + "/"
-
             files = {
                 name[len(prefix):]: content
                 for name, content in files.items()
                 if name.startswith(prefix)
             }
 
-    if "index.html" not in {
-        name.lower() for name in files
-    }:
+    if "index.html" not in files:
         raise Exception(
-            "لم أجد index.html في المجلد الرئيسي للموقع."
+            "لم أجد index.html بالاسم الصحيح في المجلد الرئيسي."
         )
 
     return files
@@ -582,15 +526,11 @@ def safe_zip_files(zip_path):
 # ========== PUBLISH WEBSITE ==========
 
 def publish_to_github(files, user_id):
-    # القفل يمنع تعارض نشرين داخل نسخة البوت نفسها
     with publish_lock:
         project = "site-" + str(int(time.time()))
         folder = f"sites/{user_id}/{project}"
 
-        base = (
-            f"/repos/{GITHUB_OWNER}/"
-            f"{GITHUB_REPO}"
-        )
+        base = f"/repos/{GITHUB_OWNER}/{GITHUB_REPO}"
 
         ref = github_api(
             base + f"/git/ref/heads/{GITHUB_BRANCH}"
@@ -610,9 +550,7 @@ def publish_to_github(files, user_id):
                 base + "/git/blobs",
                 "POST",
                 {
-                    "content": base64.b64encode(
-                        content
-                    ).decode("utf-8"),
+                    "content": base64.b64encode(content).decode("utf-8"),
                     "encoding": "base64",
                 },
             )
@@ -658,8 +596,9 @@ def publish_to_github(files, user_id):
 # ========== START COMMAND ==========
 
 async def start(update, context):
-    user_id = update.effective_user.id
+    context.user_data["admin_action"] = None
 
+    user_id = update.effective_user.id
     is_new = str(user_id) not in data["users"]
 
     ensure_user(user_id)
@@ -709,20 +648,14 @@ async def myid(update, context):
 
 async def referral_button(update, context):
     user_id = update.effective_user.id
-
     ensure_user(user_id)
 
     bot = await context.bot.get_me()
 
-    link = (
-        f"https://t.me/{bot.username}"
-        f"?start=ref_{user_id}"
-    )
+    link = f"https://t.me/{bot.username}?start=ref_{user_id}"
 
     with data_lock:
-        count = len(
-            data["users"][str(user_id)]["referrals"]
-        )
+        count = len(data["users"][str(user_id)]["referrals"])
 
     await update.message.reply_text(
         "👥 رابط دعوتك الخاص:\n\n"
@@ -754,12 +687,10 @@ async def admin_stats(update, context):
     with data_lock:
         users_count = len(data["users"])
         sites_count = data["published_sites"]
-
         total_points = sum(
             int(user.get("points", 0))
             for user in data["users"].values()
         )
-
         vip_count = len(data["vip"])
 
     await update.message.reply_text(
@@ -825,7 +756,7 @@ async def handle_admin_input(update, context):
 
     action = context.user_data.get("admin_action")
 
-    if not action:
+    if action not in ("add_points", "add_vip", "remove_vip"):
         return False
 
     value = update.message.text.strip()
@@ -844,7 +775,6 @@ async def handle_admin_input(update, context):
                 raise ValueError
 
             points = add_points(target_id, amount)
-
             context.user_data["admin_action"] = None
 
             await update.message.reply_text(
@@ -873,9 +803,7 @@ async def handle_admin_input(update, context):
             ensure_user(target_id)
 
             with data_lock:
-                if str(target_id) not in [
-                    str(x) for x in data["vip"]
-                ]:
+                if str(target_id) not in [str(x) for x in data["vip"]]:
                     data["vip"].append(target_id)
                     save_data()
 
@@ -889,7 +817,7 @@ async def handle_admin_input(update, context):
             try:
                 await context.bot.send_message(
                     chat_id=target_id,
-                    text="⭐ أصبحت عضواً VIP ويمكنك النشر بدون نقاط.",
+                    text="⭐ أصبحت عضواً VIP ويمكنك النشر دون نقاط.",
                 )
             except Exception:
                 pass
@@ -932,25 +860,31 @@ async def text_handler(update, context):
 
     ensure_user(user_id)
 
-    # معالجة أزرار التنقل أولاً حتى لا تعتبر مدخلات إدارية
-    if text == "🔙 القائمة الرئيسية":
-        context.user_data["admin_action"] = None
-
-        await update.message.reply_text(
-            "🏠 القائمة الرئيسية",
-            reply_markup=main_keyboard(user_id),
-        )
-        return
-
-    if text in (
+    # أزرار القوائم تلغي أي عملية إدارية معلقة
+    menu_buttons = {
+        "🔙 القائمة الرئيسية",
+        "🎁 هدية يومية",
+        "👥 دعوة صديق",
+        "💰 نقاطي",
+        "ℹ️ المساعدة",
         "🛠 لوحة التحكم",
         "📊 احصائيات",
         "♾️ نشر بدون نقاط",
         "➕ اضافة نقاط",
         "♾️ اضافة شخص VIP",
         "❌ حذف VIP",
-    ):
+    }
+
+    if text in menu_buttons:
         context.user_data["admin_action"] = None
+
+    # العودة للرئيسية: لا إضافة نقاط ولا معالجة إدارية
+    if text == "🔙 القائمة الرئيسية":
+        await update.message.reply_text(
+            "🏠 القائمة الرئيسية",
+            reply_markup=main_keyboard(user_id),
+        )
+        return
 
     if text == "🎁 هدية يومية":
         await daily_gift(update, context)
@@ -961,10 +895,8 @@ async def text_handler(update, context):
         return
 
     if text == "💰 نقاطي":
-        points = get_points(user_id)
-
         await update.message.reply_text(
-            f"💰 نقاطك الحالية: {points}"
+            f"💰 نقاطك الحالية: {get_points(user_id)}"
         )
         return
 
@@ -996,8 +928,9 @@ async def text_handler(update, context):
         await admin_remove_vip(update, context)
         return
 
-    if await handle_admin_input(update, context):
-        return
+    # المدخلات النصية تصل هنا فقط إذا كانت هناك عملية إدارية نشطة
+    if user_id == OWNER_ID:
+        await handle_admin_input(update, context)
 
 
 # ========== ZIP UPLOAD ==========
@@ -1015,10 +948,7 @@ async def receive_zip(update, context):
         await update.message.reply_text("❌ أرسل ملف ZIP فقط.")
         return
 
-    if (
-        document.file_size
-        and document.file_size > MAX_ZIP_SIZE
-    ):
+    if document.file_size and document.file_size > MAX_ZIP_SIZE:
         await update.message.reply_text("❌ حجم ZIP أكبر من 15MB.")
         return
 
@@ -1032,7 +962,7 @@ async def receive_zip(update, context):
 
         if not vip and get_points(user_id) < 1:
             await update.message.reply_text(
-                "❌ نقاطك 0، احصل على نقطة من الهدية اليومية أو من دعوة صديق.",
+                "❌ نقاطك 0، احصل على نقطة من الهدية اليومية أو دعوة صديق.",
                 reply_markup=points_keyboard(),
             )
             return
@@ -1087,8 +1017,7 @@ async def receive_zip(update, context):
                     "⭐ حسابك VIP: نشر غير محدود."
                     if vip else ""
                 )
-                + "\n\n"
-                "قد يحتاج الرابط دقيقة أو أكثر حتى يصبح جاهزاً.\n\n"
+                + "\n\nقد يحتاج الرابط دقيقة أو أكثر حتى يصبح جاهزاً.\n\n"
                 f"👨‍💻 المطور: {DEVELOPER}"
             )
 
@@ -1098,7 +1027,7 @@ async def receive_zip(update, context):
             await status.edit_text(
                 "❌ لم يكتمل النشر.\n\n"
                 f"السبب: {str(error)[:1200]}\n\n"
-                "إذا فشل النشر قبل نجاح GitHub فلن تخصم أي نقطة."
+                "إذا فشل النشر فلن تخصم أي نقطة."
             )
 
 
@@ -1124,29 +1053,19 @@ def main():
         daemon=True,
     ).start()
 
-    app = (
-        Application.builder()
-        .token(BOT_TOKEN)
-        .build()
-    )
+    app = Application.builder().token(BOT_TOKEN).build()
 
-    # فحص الاشتراك قبل جميع الأوامر والرسائل
+    # فحص الاشتراك
     app.add_handler(
-        MessageHandler(
-            filters.ALL,
-            subscription_guard,
-        ),
+        MessageHandler(filters.ALL, subscription_guard),
         group=-1,
     )
 
     app.add_handler(
-        CallbackQueryHandler(
-            subscription_guard,
-        ),
+        CallbackQueryHandler(subscription_guard),
         group=-1,
     )
 
-    # زر التحقق من الاشتراك
     app.add_handler(
         CallbackQueryHandler(
             check_subscription_button,
@@ -1155,27 +1074,13 @@ def main():
         group=0,
     )
 
-    app.add_handler(
-        CommandHandler("start", start)
-    )
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(CommandHandler("myid", myid))
+    app.add_handler(CommandHandler("admin", admin_command))
 
     app.add_handler(
-        CommandHandler("help", help_command)
-    )
-
-    app.add_handler(
-        CommandHandler("myid", myid)
-    )
-
-    app.add_handler(
-        CommandHandler("admin", admin_command)
-    )
-
-    app.add_handler(
-        MessageHandler(
-            filters.Document.ALL,
-            receive_zip,
-        )
+        MessageHandler(filters.Document.ALL, receive_zip)
     )
 
     app.add_handler(
@@ -1188,7 +1093,6 @@ def main():
     app.add_error_handler(error_handler)
 
     print("HUSSEIN9 HOST is running...")
-
     app.run_polling()
 
 
