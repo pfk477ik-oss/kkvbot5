@@ -49,12 +49,16 @@ def github_api(endpoint, method="GET", data=None):
     }
 
     body = None
+
     if data is not None:
         body = json.dumps(data).encode("utf-8")
         headers["Content-Type"] = "application/json"
 
     request = urllib.request.Request(
-        url, data=body, headers=headers, method=method
+        url,
+        data=body,
+        headers=headers,
+        method=method,
     )
 
     try:
@@ -63,7 +67,9 @@ def github_api(endpoint, method="GET", data=None):
             return json.loads(raw) if raw else {}
 
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")
+        detail = error.read().decode(
+            "utf-8", errors="replace"
+        )
         raise Exception(
             f"GitHub HTTP {error.code}: {detail[:700]}"
         )
@@ -73,13 +79,20 @@ def safe_zip_files(zip_path):
     files = {}
     total_size = 0
 
+    forbidden = {
+        ".exe", ".apk", ".bat", ".sh",
+        ".dll", ".so", ".py", ".php"
+    }
+
     with zipfile.ZipFile(zip_path, "r") as archive:
+
         entries = archive.infolist()
 
         if len(entries) > MAX_FILES:
             raise Exception("الملف يحتوي على ملفات كثيرة جداً.")
 
         for item in entries:
+
             if item.is_dir():
                 continue
 
@@ -92,12 +105,6 @@ def safe_zip_files(zip_path):
             if not path.parts:
                 continue
 
-            # منع الملفات التنفيذية والخطرة
-            forbidden = {
-                ".exe", ".apk", ".bat", ".sh",
-                ".dll", ".so", ".py", ".php"
-            }
-
             if path.suffix.lower() in forbidden:
                 raise Exception(
                     f"نوع الملف غير مسموح: {path.suffix}"
@@ -109,30 +116,36 @@ def safe_zip_files(zip_path):
             total_size += item.file_size
 
             if total_size > MAX_TOTAL_SIZE:
-                raise Exception("حجم الملفات بعد فك الضغط كبير جداً.")
+                raise Exception(
+                    "حجم الملفات بعد فك الضغط كبير جداً."
+                )
 
             content = archive.read(item)
 
             clean_name = str(path)
+
             if clean_name in files:
                 raise Exception("يوجد ملف مكرر بالاسم نفسه.")
 
             files[clean_name] = content
 
-    # دعم ZIP الذي يحتوي مجلداً رئيسياً واحداً
+    # دعم مجلد رئيسي واحد داخل ZIP
     names = list(files.keys())
     first_parts = {name.split("/")[0] for name in names}
 
     if len(first_parts) == 1:
         root = next(iter(first_parts))
+
         if all("/" in name for name in names):
             prefix = root + "/"
+
             files = {
                 name[len(prefix):]: content
                 for name, content in files.items()
                 if name.startswith(prefix)
             }
 
+    # التأكد من وجود index.html
     if "index.html" not in {
         name.lower(): name for name in files
     }:
@@ -144,7 +157,7 @@ def safe_zip_files(zip_path):
 
 
 def publish_to_github(files, user_id):
-    # مجلد منفصل لكل مستخدم ومشروع
+
     project = "site-" + str(int(time.time()))
     folder = f"sites/{user_id}/{project}"
 
@@ -154,21 +167,26 @@ def publish_to_github(files, user_id):
     ref = github_api(
         base + f"/git/ref/heads/{GITHUB_BRANCH}"
     )
+
     parent_sha = ref["object"]["sha"]
 
     parent = github_api(
         base + f"/git/commits/{parent_sha}"
     )
+
     base_tree = parent["tree"]["sha"]
 
     tree_entries = []
 
     for filename, content in files.items():
+
         blob = github_api(
             base + "/git/blobs",
             "POST",
             {
-                "content": base64.b64encode(content).decode(),
+                "content": base64.b64encode(
+                    content
+                ).decode("utf-8"),
                 "encoding": "base64",
             },
         )
@@ -180,7 +198,7 @@ def publish_to_github(files, user_id):
             "sha": blob["sha"],
         })
 
-    # إنشاء شجرة ملفات واحدة
+    # إنشاء شجرة ملفات
     new_tree = github_api(
         base + "/git/trees",
         "POST",
@@ -190,7 +208,7 @@ def publish_to_github(files, user_id):
         },
     )
 
-    # إنشاء commit واحد للمشروع كله
+    # إنشاء commit
     commit = github_api(
         base + "/git/commits",
         "POST",
@@ -201,7 +219,7 @@ def publish_to_github(files, user_id):
         },
     )
 
-    # تحديث الفرع main
+    # تحديث الفرع
     github_api(
         base + f"/git/refs/heads/{GITHUB_BRANCH}",
         "PATCH",
@@ -214,43 +232,68 @@ def publish_to_github(files, user_id):
     )
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# ========== TELEGRAM COMMANDS ==========
+
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     text = (
         "🚀 أهلاً بك في HUSSEIN9 HOST\n\n"
-        "أرسل ملف ZIP يحتوي على موقعك.\n"
+        "📦 أرسل ملف ZIP يحتوي على موقعك.\n"
         "يجب أن يحتوي على index.html في المجلد الرئيسي.\n\n"
-        "سأقوم بنشره وإرسال الرابط إليك.\n\n"
+        "🌐 سأقوم بنشر موقعك وإرسال الرابط إليك تلقائياً.\n\n"
         f"👨‍💻 المطور: {DEVELOPER}"
     )
+
     await update.message.reply_text(text)
 
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def help_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     await update.message.reply_text(
-        "📦 طريقة الاستخدام:\n"
+        "📦 طريقة الاستخدام:\n\n"
         "1- جهّز موقعك بصيغة ZIP.\n"
         "2- ضع index.html في المجلد الرئيسي.\n"
         "3- أرسل الملف هنا.\n"
         "4- انتظر رابط موقعك.\n\n"
-        f"المطور: {DEVELOPER}"
+        f"👨‍💻 المطور: {DEVELOPER}"
     )
 
 
-async def myid(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def myid(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     await update.message.reply_text(
         f"🆔 رقم حسابك: {update.effective_user.id}"
     )
 
 
-async def receive_zip(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# ========== ZIP UPLOAD ==========
+
+async def receive_zip(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     document = update.message.document
 
-    if not document.file_name.lower().endswith(".zip"):
-        await update.message.reply_text("أرسل ملف ZIP فقط.")
+    if not document.file_name or not document.file_name.lower().endswith(".zip"):
+        await update.message.reply_text(
+            "❌ أرسل ملف ZIP فقط."
+        )
         return
 
     if document.file_size and document.file_size > MAX_ZIP_SIZE:
-        await update.message.reply_text("حجم ZIP أكبر من 15MB.")
+        await update.message.reply_text(
+            "❌ حجم ZIP أكبر من 15MB."
+        )
         return
 
     status = await update.message.reply_text(
@@ -258,14 +301,20 @@ async def receive_zip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
     try:
+
         with tempfile.TemporaryDirectory() as temp:
-            zip_path = os.path.join(temp, "project.zip")
+
+            zip_path = os.path.join(
+                temp, "project.zip"
+            )
 
             tg_file = await document.get_file()
+
             await tg_file.download_to_drive(zip_path)
 
             files = await asyncio.to_thread(
-                safe_zip_files, zip_path
+                safe_zip_files,
+                zip_path,
             )
 
             await status.edit_text(
@@ -282,32 +331,67 @@ async def receive_zip(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await status.edit_text(
             "🎉 تم رفع موقعك بنجاح!\n\n"
             f"🌐 رابط الموقع:\n{link}\n\n"
-            "قد يحتاج الرابط دقيقة أو أكثر حتى يصبح جاهزاً.\n"
+            "قد يحتاج الرابط دقيقة أو أكثر حتى يصبح جاهزاً.\n\n"
             f"👨‍💻 المطور: {DEVELOPER}"
         )
 
     except Exception as error:
+
+        print("UPLOAD ERROR:", repr(error))
+
         await status.edit_text(
             "❌ لم يكتمل النشر.\n\n"
             f"السبب: {str(error)[:1200]}"
         )
 
 
+# ========== ERROR HANDLER ==========
+
+async def error_handler(
+    update: object,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    print("BOT ERROR:", repr(context.error))
+
+
+# ========== MAIN ==========
+
 def main():
-    if "PUT_" in BOT_TOKEN or "PUT_" in GITHUB_TOKEN:
-        print("ضع مفاتيح البوت وGitHub داخل الكود أولاً.")
+
+    if not BOT_TOKEN or not GITHUB_TOKEN:
+        print("ERROR: BOT_TOKEN or GITHUB_TOKEN is missing.")
         return
+
+    # إنشاء Event Loop يدوياً لدعم Python 3.14
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
 
     app = Application.builder().token(BOT_TOKEN).build()
 
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(CommandHandler("myid", myid))
     app.add_handler(
-        MessageHandler(filters.Document.ALL, receive_zip)
+        CommandHandler("start", start)
     )
 
+    app.add_handler(
+        CommandHandler("help", help_command)
+    )
+
+    app.add_handler(
+        CommandHandler("myid", myid)
+    )
+
+    app.add_handler(
+        MessageHandler(
+            filters.Document.ALL,
+            receive_zip
+        )
+    )
+
+    app.add_error_handler(error_handler)
+
     print("HUSSEIN9 HOST is running...")
+
     app.run_polling()
 
 
