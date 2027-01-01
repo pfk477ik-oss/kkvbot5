@@ -344,12 +344,17 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
 
 # ========== MAIN ==========
 
+
 def main():
     if not BOT_TOKEN or not GITHUB_TOKEN:
         print("ERROR: BOT_TOKEN or GITHUB_TOKEN is missing.")
         return
 
-    # تشغيل خادم الويب بخيط منفصل
+    # تجهيز Event Loop قبل تشغيل Telegram
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
+    # تشغيل خادم الويب
     threading.Thread(
         target=run_web,
         daemon=True
@@ -362,10 +367,7 @@ def main():
     app.add_handler(CommandHandler("myid", myid))
 
     app.add_handler(
-        MessageHandler(
-            filters.Document.ALL,
-            receive_zip
-        )
+        MessageHandler(filters.Document.ALL, receive_zip)
     )
 
     app.add_error_handler(error_handler)
@@ -373,7 +375,3 @@ def main():
     print("HUSSEIN9 HOST is running...")
 
     app.run_polling()
-
-
-if __name__ == "__main__":
-    main()
