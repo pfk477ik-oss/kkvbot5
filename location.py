@@ -26,7 +26,7 @@ from telegram.ext import (
 # ========== SETTINGS ==========
 
 BOT_TOKEN = "9116043532:AAEFJ9XKzkiWTGFE8ohpE62HgI02j85Kqlg"
-GITHUB_TOKEN = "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"
+GITHUB_TOKEN = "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"
 
 GITHUB_OWNER = "hsain682"
 GITHUB_REPO = "hussein9"
