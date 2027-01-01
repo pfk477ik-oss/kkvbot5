@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>موقعي البسيط</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-content">
+      <a href="#" class="logo">موقعي</a>
+      <nav class="nav-links">
+        <a href="#features">المميزات</a>
+        <a href="#about">من نحن</a>
+        <a href="#contact">تواصل معنا</a>
+      </nav>
+      <button id="theme-toggle" class="btn btn-outline" type="button">تبديل الوضع</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-content">
+        <h1>مرحباً بك في موقعك البسيط</h1>
+        <p>قالب ويب نظيف وسريع الاستجابة مبني بـ HTML و CSS و JavaScript بدون أي مكتبات خارجية.</p>
+        <div class="hero-actions">
+          <a href="#features" class="btn btn-primary">استكشف المميزات</a>
+          <a href="#contact" class="btn btn-outline">ابدأ الآن</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <h2 class="section-title">المميزات الرئيسية</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>تصميم متجاوب</h3>
+            <p>يعمل بسلاسة على الهواتف الذكية والأجهزة اللوحية وشاشات سطح المكتب.</p>
+          </article>
+          <article class="card">
+            <h3>دعم كامل للعربية</h3>
+            <p>مضبوط باتجاه RTL مع تنسيقات مريحة للقراءة وسهلة التخصيص.</p>
+          </article>
+          <article class="card">
+            <h3>خفيف وسريع</h3>
+            <p>ملفات منظمة وسهلة التعديل لرفعها مباشرة على أي استضافة.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="about" class="section section-alt">
+      <div class="container about-box">
+        <h2 class="section-title">من نحن</h2>
+        <p>نحن نصمم تجارب ويب عملية وبسيطة تساعد الأفراد والمشاريع الصغيرة على إطلاق حضورهم الرقمي بسرعة وكفاءة.</p>
+      </div>
+    </section>
+
+    <section id="contact" class="section">
+      <div class="container">
+        <h2 class="section-title">تواصل معنا</h2>
+        <form id="contact-form" class="contact-form">
+          <div class="form-group">
+            <label for="name">الاسم</label>
+            <input id="name" name="name" type="text" placeholder="اكتب اسمك" required />
+          </div>
+          <div class="form-group">
+            <label for="email">البريد الإلكتروني</label>
+            <input id="email" name="email" type="email" placeholder="name@example.com" required />
+          </div>
+          <div class="form-group">
+            <label for="message">الرسالة</label>
+            <textarea id="message" name="message" rows="4" placeholder="اكتب رسالتك هنا..." required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">إرسال الرسالة</button>
+          <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-content">
+      <span>© <span id="year"></span> موقعي البسيط. جميع الحقوق محفوظة.</span>
+    </div>
+  </footer>
+
+  <script src="js/main.js"></script>
+</body>
+</html>
