@@ -14,7 +14,7 @@ import urllib.error
 from pathlib import PurePosixPath
 from flask import Flask, jsonify
 
-from telegram import Update
+from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -33,10 +33,259 @@ GITHUB_REPO = "kkvbot5"
 GITHUB_BRANCH = "main"
 
 DEVELOPER = "@o_i1v"
+OWNER_ID = 7262235922
+
+DATA_FILE = "data.json"
 
 MAX_ZIP_SIZE = 15 * 1024 * 1024
 MAX_TOTAL_SIZE = 25 * 1024 * 1024
 MAX_FILES = 80
+
+data_lock = threading.RLock()
+
+# ==============================
+
+
+# ========== DATA SYSTEM ==========
+
+def load_data():
+    if not os.path.exists(DATA_FILE):
+        return {
+            "users": {},
+            "vip": [],
+            "published_sites": 0,
+        }
+
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as file:
+            data = json.load(file)
+
+        data.setdefault("users", {})
+        data.setdefault("vip", [])
+        data.setdefault("published_sites", 0)
+
+        return data
+
+    except Exception as error:
+        print("DATA LOAD ERROR:", repr(error))
+        raise RuntimeError(
+            "تعذر قراءة data.json. لم يتم استبدال الملف حفاظاً على بياناتك."
+        )
+
+
+data = load_data()
+
+
+def save_data():
+    with data_lock:
+        temp_file = DATA_FILE + ".tmp"
+
+        with open(temp_file, "w", encoding="utf-8") as file:
+            json.dump(
+                data,
+                file,
+                ensure_ascii=False,
+                indent=2,
+            )
+            file.flush()
+            os.fsync(file.fileno())
+
+        os.replace(temp_file, DATA_FILE)
+
+
+def ensure_user(user_id):
+    uid = str(user_id)
+
+    with data_lock:
+        if uid not in data["users"]:
+            data["users"][uid] = {
+                "points": 0,
+                "last_gift": 0,
+                "referrals": [],
+                "referred_by": None,
+                "sites": 0,
+            }
+            save_data()
+
+        user = data["users"][uid]
+
+        user.setdefault("points", 0)
+        user.setdefault("last_gift", 0)
+        user.setdefault("referrals", [])
+        user.setdefault("referred_by", None)
+        user.setdefault("sites", 0)
+
+        return user
+
+
+def get_points(user_id):
+    with data_lock:
+        user = ensure_user(user_id)
+        return int(user["points"])
+
+
+def is_vip(user_id):
+    return (
+        int(user_id) == OWNER_ID
+        or str(user_id) in [
+            str(x) for x in data.get("vip", [])
+        ]
+    )
+
+
+def add_points(user_id, amount):
+    with data_lock:
+        user = ensure_user(user_id)
+        user["points"] += amount
+        save_data()
+        return user["points"]
+
+
+# ========== KEYBOARDS ==========
+
+def main_keyboard(user_id):
+    rows = [
+        [
+            KeyboardButton("🎁 هدية يومية"),
+            KeyboardButton("👥 دعوة صديق"),
+        ],
+        [
+            KeyboardButton("💰 نقاطي"),
+            KeyboardButton("ℹ️ المساعدة"),
+        ],
+    ]
+
+    if int(user_id) == OWNER_ID:
+        rows.append([
+            KeyboardButton("🛠 لوحة التحكم")
+        ])
+
+    return ReplyKeyboardMarkup(
+        rows,
+        resize_keyboard=True,
+    )
+
+
+def admin_keyboard():
+    return ReplyKeyboardMarkup(
+        [
+            [
+                KeyboardButton("📊 احصائيات"),
+                KeyboardButton("♾️ نشر بدون نقاط"),
+            ],
+            [
+                KeyboardButton("➕ اضافة نقاط"),
+                KeyboardButton("♾️ اضافة شخص VIP"),
+            ],
+            [
+                KeyboardButton("❌ حذف VIP"),
+                KeyboardButton("🔙 القائمة الرئيسية"),
+            ],
+        ],
+        resize_keyboard=True,
+    )
+
+
+def points_keyboard():
+    return ReplyKeyboardMarkup(
+        [
+            [
+                KeyboardButton("🎁 هدية يومية"),
+                KeyboardButton("👥 دعوة صديق"),
+            ]
+        ],
+        resize_keyboard=True,
+    )
+
+
+# ========== REFERRALS ==========
+
+async def process_referral(update, context, new_user_id, payload):
+
+    if not payload.startswith("ref_"):
+        return
+
+    try:
+        referrer_id = int(payload.replace("ref_", "", 1))
+    except ValueError:
+        return
+
+    if referrer_id == new_user_id:
+        return
+
+    with data_lock:
+        new_user = ensure_user(new_user_id)
+
+        # لا تمنح نقاطاً إذا كان المستخدم مسجلاً سابقاً
+        if new_user.get("referred_by") is not None:
+            return
+
+        if str(new_user_id) not in data["users"]:
+            return
+
+        referrer = ensure_user(referrer_id)
+
+        # لا تسمح بتسجيل إحالة مكررة
+        if str(new_user_id) in [
+            str(x) for x in referrer["referrals"]
+        ]:
+            return
+
+        new_user["referred_by"] = referrer_id
+        referrer["referrals"].append(new_user_id)
+        referrer["points"] += 1
+
+        current_points = referrer["points"]
+        save_data()
+
+    try:
+        await context.bot.send_message(
+            chat_id=referrer_id,
+            text=(
+                "🎉 صديقك دخل من رابطك!\n"
+                "حصلت على 1 نقطة!\n"
+                f"نقاطك: {current_points}"
+            ),
+        )
+    except Exception as error:
+        print("REFERRAL MESSAGE ERROR:", repr(error))
+
+
+# ========== DAILY GIFT ==========
+
+async def daily_gift(update, context):
+
+    user_id = update.effective_user.id
+
+    with data_lock:
+        user = ensure_user(user_id)
+
+        now = int(time.time())
+        last_gift = int(user.get("last_gift", 0))
+
+        remaining = 86400 - (now - last_gift)
+
+        if remaining > 0:
+            hours = remaining // 3600
+            minutes = (remaining % 3600) // 60
+
+            await update.message.reply_text(
+                "🎁 أخذت هديتك اليوم.\n"
+                f"تعال بعد {hours} ساعة و {minutes} دقيقة."
+            )
+            return
+
+        user["points"] += 1
+        user["last_gift"] = now
+
+        points = user["points"]
+        save_data()
+
+    await update.message.reply_text(
+        "🎁 حصلت على 1 نقطة!\n"
+        f"نقاطك الحالية: {points}"
+    )
+
 
 # ========== WEB SERVICE ==========
 
@@ -48,7 +297,7 @@ def home():
     return jsonify({
         "status": "online",
         "service": "HUSSEIN9 HOST",
-        "bot": "running"
+        "bot": "running",
     })
 
 
@@ -59,11 +308,12 @@ def health():
 
 def run_web():
     port = int(os.environ.get("PORT", 10000))
+
     web.run(
         host="0.0.0.0",
         port=port,
         debug=False,
-        use_reloader=False
+        use_reloader=False,
     )
 
 
@@ -106,7 +356,7 @@ def github_api(endpoint, method="GET", data=None):
     except urllib.error.HTTPError as error:
         detail = error.read().decode(
             "utf-8",
-            errors="replace"
+            errors="replace",
         )
 
         raise Exception(
@@ -128,7 +378,7 @@ def safe_zip_files(zip_path):
 
     forbidden = {
         ".exe", ".apk", ".bat", ".sh",
-        ".dll", ".so", ".py", ".php"
+        ".dll", ".so", ".py", ".php",
     }
 
     with zipfile.ZipFile(zip_path, "r") as archive:
@@ -294,57 +544,366 @@ def publish_to_github(files, user_id):
     )
 
 
-# ========== TELEGRAM COMMANDS ==========
+# ========== START COMMAND ==========
 
-async def start(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def start(update, context):
+
+    user_id = update.effective_user.id
+
+    is_new = str(user_id) not in data["users"]
+
+    ensure_user(user_id)
+
+    if is_new and context.args:
+        await process_referral(
+            update,
+            context,
+            user_id,
+            context.args[0],
+        )
 
     message = (
         "🚀 أهلاً بك في HUSSEIN9 HOST\n\n"
         "📦 أرسل ملف ZIP يحتوي على موقعك.\n"
         "يجب أن يحتوي على index.html في المجلد الرئيسي.\n\n"
-        "🌐 سأقوم بنشر موقعك وإرسال الرابط إليك تلقائياً.\n\n"
+        "🌐 سنقوم بنشر موقعك وإرسال الرابط تلقائياً.\n\n"
+        f"💰 نقاطك: {get_points(user_id)}\n"
         f"👨‍💻 المطور: {DEVELOPER}"
     )
 
-    await update.message.reply_text(message)
+    await update.message.reply_text(
+        message,
+        reply_markup=main_keyboard(user_id),
+    )
 
 
-async def help_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def help_command(update, context):
 
     await update.message.reply_text(
         "📦 طريقة الاستخدام:\n\n"
         "1- جهّز موقعك بصيغة ZIP.\n"
         "2- ضع index.html في المجلد الرئيسي.\n"
         "3- أرسل الملف هنا.\n"
-        "4- انتظر رابط موقعك.\n\n"
+        "4- تحتاج نقطة واحدة لكل موقع.\n"
+        "5- احصل على نقطة من الهدية اليومية أو دعوة صديق.\n\n"
         f"👨‍💻 المطور: {DEVELOPER}"
     )
 
 
-async def myid(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def myid(update, context):
 
     await update.message.reply_text(
         f"🆔 رقم حسابك: {update.effective_user.id}"
     )
 
 
+# ========== REFERRAL BUTTON ==========
+
+async def referral_button(update, context):
+
+    user_id = update.effective_user.id
+
+    ensure_user(user_id)
+
+    bot = await context.bot.get_me()
+
+    link = (
+        f"https://t.me/{bot.username}"
+        f"?start=ref_{user_id}"
+    )
+
+    with data_lock:
+        count = len(
+            data["users"][str(user_id)]["referrals"]
+        )
+
+    await update.message.reply_text(
+        "👥 رابط دعوتك الخاص:\n\n"
+        f"{link}\n\n"
+        f"👤 عدد أصدقائك: {count}\n"
+        "🎁 كل صديق جديد يدخل من رابطك يمنحك نقطة واحدة."
+    )
+
+
+# ========== ADMIN PANEL ==========
+
+async def admin_command(update, context):
+
+    if update.effective_user.id != OWNER_ID:
+        await update.message.reply_text(
+            "❌ ليس لديك صلاحية."
+        )
+        return
+
+    context.user_data["admin_action"] = None
+
+    await update.message.reply_text(
+        "🛠 لوحة تحكم المالك\n\n"
+        "اختر العملية المطلوبة:",
+        reply_markup=admin_keyboard(),
+    )
+
+
+async def admin_stats(update, context):
+
+    if update.effective_user.id != OWNER_ID:
+        return
+
+    with data_lock:
+        users_count = len(data["users"])
+        sites_count = data["published_sites"]
+
+        total_points = sum(
+            int(user.get("points", 0))
+            for user in data["users"].values()
+        )
+
+        vip_count = len(data["vip"])
+
+    await update.message.reply_text(
+        "📊 إحصائيات البوت\n\n"
+        f"👥 عدد المستخدمين: {users_count}\n"
+        f"🌐 المواقع المنشورة: {sites_count}\n"
+        f"💰 مجموع النقاط: {total_points}\n"
+        f"⭐ عدد VIP: {vip_count}",
+        reply_markup=admin_keyboard(),
+    )
+
+
+async def admin_add_points(update, context):
+
+    if update.effective_user.id != OWNER_ID:
+        return
+
+    context.user_data["admin_action"] = "add_points"
+
+    await update.message.reply_text(
+        "➕ أرسل رقم المستخدم وعدد النقاط بهذا الشكل:\n\n"
+        "7262235922 10"
+    )
+
+
+async def admin_add_vip(update, context):
+
+    if update.effective_user.id != OWNER_ID:
+        return
+
+    context.user_data["admin_action"] = "add_vip"
+
+    await update.message.reply_text(
+        "♾️ أرسل ID الشخص الذي تريد إضافته إلى VIP."
+    )
+
+
+async def admin_remove_vip(update, context):
+
+    if update.effective_user.id != OWNER_ID:
+        return
+
+    context.user_data["admin_action"] = "remove_vip"
+
+    await update.message.reply_text(
+        "❌ أرسل ID الشخص الذي تريد حذف VIP عنه."
+    )
+
+
+async def admin_unlimited(update, context):
+
+    if update.effective_user.id != OWNER_ID:
+        return
+
+    await update.message.reply_text(
+        "♾️ المالك لديه نشر غير محدود تلقائياً.\n"
+        "وأي شخص تضيفه إلى VIP يستطيع النشر دون نقاط."
+    )
+
+
+async def handle_admin_input(update, context):
+
+    if update.effective_user.id != OWNER_ID:
+        return False
+
+    action = context.user_data.get("admin_action")
+
+    if not action:
+        return False
+
+    value = update.message.text.strip()
+
+    try:
+
+        if action == "add_points":
+
+            parts = value.split()
+
+            if len(parts) != 2:
+                raise ValueError
+
+            target_id = int(parts[0])
+            amount = int(parts[1])
+
+            if amount <= 0 or amount > 1000000:
+                raise ValueError
+
+            points = add_points(target_id, amount)
+
+            context.user_data["admin_action"] = None
+
+            await update.message.reply_text(
+                "✅ تمت إضافة النقاط بنجاح.\n"
+                f"🆔 المستخدم: {target_id}\n"
+                f"➕ النقاط المضافة: {amount}\n"
+                f"💰 مجموع نقاطه: {points}",
+                reply_markup=admin_keyboard(),
+            )
+
+            try:
+                await context.bot.send_message(
+                    chat_id=target_id,
+                    text=(
+                        f"🎁 تمت إضافة {amount} نقطة إلى حسابك.\n"
+                        f"نقاطك الحالية: {points}"
+                    ),
+                )
+            except Exception:
+                pass
+
+            return True
+
+        if action == "add_vip":
+
+            target_id = int(value)
+            ensure_user(target_id)
+
+            with data_lock:
+                if str(target_id) not in [
+                    str(x) for x in data["vip"]
+                ]:
+                    data["vip"].append(target_id)
+                    save_data()
+
+            context.user_data["admin_action"] = None
+
+            await update.message.reply_text(
+                f"✅ تمت إضافة {target_id} إلى VIP.",
+                reply_markup=admin_keyboard(),
+            )
+
+            try:
+                await context.bot.send_message(
+                    chat_id=target_id,
+                    text="⭐ أصبحت عضواً VIP ويمكنك النشر بدون نقاط.",
+                )
+            except Exception:
+                pass
+
+            return True
+
+        if action == "remove_vip":
+
+            target_id = int(value)
+
+            with data_lock:
+                data["vip"] = [
+                    x for x in data["vip"]
+                    if str(x) != str(target_id)
+                ]
+                save_data()
+
+            context.user_data["admin_action"] = None
+
+            await update.message.reply_text(
+                f"✅ تم حذف VIP عن المستخدم {target_id}.",
+                reply_markup=admin_keyboard(),
+            )
+
+            return True
+
+    except ValueError:
+
+        await update.message.reply_text(
+            "❌ البيانات غير صحيحة. حاول مرة ثانية."
+        )
+
+        return True
+
+    return False
+
+
+# ========== TEXT BUTTONS ==========
+
+async def text_handler(update, context):
+
+    text = update.message.text.strip()
+    user_id = update.effective_user.id
+
+    ensure_user(user_id)
+
+    if await handle_admin_input(update, context):
+        return
+
+    if text == "🎁 هدية يومية":
+        await daily_gift(update, context)
+        return
+
+    if text == "👥 دعوة صديق":
+        await referral_button(update, context)
+        return
+
+    if text == "💰 نقاطي":
+        points = get_points(user_id)
+
+        await update.message.reply_text(
+            f"💰 نقاطك الحالية: {points}"
+        )
+        return
+
+    if text == "ℹ️ المساعدة":
+        await help_command(update, context)
+        return
+
+    if text == "🛠 لوحة التحكم":
+        await admin_command(update, context)
+        return
+
+    if text == "📊 احصائيات":
+        await admin_stats(update, context)
+        return
+
+    if text == "♾️ نشر بدون نقاط":
+        await admin_unlimited(update, context)
+        return
+
+    if text == "➕ اضافة نقاط":
+        await admin_add_points(update, context)
+        return
+
+    if text == "♾️ اضافة شخص VIP":
+        await admin_add_vip(update, context)
+        return
+
+    if text == "❌ حذف VIP":
+        await admin_remove_vip(update, context)
+        return
+
+    if text == "🔙 القائمة الرئيسية":
+        context.user_data["admin_action"] = None
+
+        await update.message.reply_text(
+            "🏠 القائمة الرئيسية",
+            reply_markup=main_keyboard(user_id),
+        )
+        return
+
+
 # ========== ZIP UPLOAD ==========
 
-async def receive_zip(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def receive_zip(update, context):
 
     document = update.message.document
+    user_id = update.effective_user.id
+
+    ensure_user(user_id)
 
     if (
         not document.file_name
@@ -364,71 +923,111 @@ async def receive_zip(
         )
         return
 
-    status = await update.message.reply_text(
-        "⏳ استلمت ملفك، أفحص الموقع الآن..."
+    # منع تداخل عمليات النشر والخصم
+    upload_lock = context.application.bot_data.setdefault(
+        "upload_lock",
+        asyncio.Lock(),
     )
 
-    try:
+    async with upload_lock:
 
-        with tempfile.TemporaryDirectory() as temp:
+        vip = is_vip(user_id)
 
-            zip_path = os.path.join(
-                temp,
-                "project.zip"
+        if not vip and get_points(user_id) < 1:
+
+            await update.message.reply_text(
+                "❌ نقاطك 0، احصل على نقطة من الهدية اليومية أو من دعوة صديق.",
+                reply_markup=points_keyboard(),
+            )
+            return
+
+        status = await update.message.reply_text(
+            "⏳ استلمت ملفك، أفحص الموقع الآن..."
+        )
+
+        try:
+
+            with tempfile.TemporaryDirectory() as temp:
+
+                zip_path = os.path.join(
+                    temp,
+                    "project.zip",
+                )
+
+                tg_file = await document.get_file()
+
+                await tg_file.download_to_drive(zip_path)
+
+                files = await asyncio.to_thread(
+                    safe_zip_files,
+                    zip_path,
+                )
+
+                await status.edit_text(
+                    "✅ الفحص ناجح.\n"
+                    "⏳ جارٍ رفع الموقع إلى GitHub..."
+                )
+
+                link = await asyncio.to_thread(
+                    publish_to_github,
+                    files,
+                    user_id,
+                )
+
+            # خصم النقطة بعد نجاح النشر فقط
+            with data_lock:
+
+                user = ensure_user(user_id)
+
+                if not vip:
+                    if user["points"] < 1:
+                        raise Exception(
+                            "رصيد النقاط غير كافٍ."
+                        )
+
+                    user["points"] -= 1
+
+                user["sites"] += 1
+                data["published_sites"] += 1
+
+                remaining = user["points"]
+
+                save_data()
+
+            await status.edit_text(
+                "🎉 تم رفع موقعك بنجاح!\n\n"
+                f"🌐 رابط الموقع:\n{link}\n\n"
+                f"💰 نقاطك المتبقية: {remaining}\n"
+                + (
+                    "⭐ حسابك VIP: نشر غير محدود."
+                    if vip else ""
+                )
+                + "\n\n"
+                "قد يحتاج الرابط دقيقة أو أكثر حتى يصبح جاهزاً.\n\n"
+                f"👨‍💻 المطور: {DEVELOPER}"
             )
 
-            tg_file = await document.get_file()
+        except Exception as error:
 
-            await tg_file.download_to_drive(
-                zip_path
-            )
-
-            files = await asyncio.to_thread(
-                safe_zip_files,
-                zip_path,
+            print(
+                "UPLOAD ERROR:",
+                repr(error),
             )
 
             await status.edit_text(
-                "✅ الفحص ناجح.\n"
-                "⏳ جارٍ رفع الموقع إلى GitHub..."
+                "❌ لم يكتمل النشر.\n\n"
+                f"السبب: {str(error)[:1200]}\n\n"
+                "لم يتم خصم أي نقطة."
             )
-
-            link = await asyncio.to_thread(
-                publish_to_github,
-                files,
-                update.effective_user.id,
-            )
-
-        await status.edit_text(
-            "🎉 تم رفع موقعك بنجاح!\n\n"
-            f"🌐 رابط الموقع:\n{link}\n\n"
-            "قد يحتاج الرابط دقيقة أو أكثر حتى يصبح جاهزاً.\n\n"
-            f"👨‍💻 المطور: {DEVELOPER}"
-        )
-
-    except Exception as error:
-
-        print(
-            "UPLOAD ERROR:",
-            repr(error)
-        )
-
-        await status.edit_text(
-            "❌ لم يكتمل النشر.\n\n"
-            f"السبب: {str(error)[:1200]}"
-        )
 
 
 # ========== ERROR HANDLER ==========
 
-async def error_handler(
-    update: object,
-    context: ContextTypes.DEFAULT_TYPE
-):
+async def error_handler(update, context):
 
     print(
         "BOT ERROR:",
-        repr(context.error)
+        repr(context.error),
     )
 
 
@@ -446,7 +1045,7 @@ def main():
 
     threading.Thread(
         target=run_web,
-        daemon=True
+        daemon=True,
     ).start()
 
     app = (
@@ -468,9 +1067,20 @@ def main():
     )
 
     app.add_handler(
+        CommandHandler("admin", admin_command)
+    )
+
+    app.add_handler(
         MessageHandler(
             filters.Document.ALL,
-            receive_zip
+            receive_zip,
+        )
+    )
+
+    app.add_handler(
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND,
+            text_handler,
         )
     )
 
