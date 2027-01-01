@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مُبدع AI | منصة صناعة المحتوى بالذكاء الاصطناعي</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-content">
+      <div class="logo">
+        <span class="logo-icon">✦</span>
+        <span class="logo-text">مُبدع <strong>AI</strong></span>
+      </div>
+      <nav class="nav-links">
+        <a href="#generator">المولّد الذكي</a>
+        <a href="#features">المميزات</a>
+        <a href="#history">السجل</a>
+      </nav>
+      <button id="themeToggle" class="btn-icon" title="تبديل المظهر">🌙</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-inner">
+        <span class="badge">الجيل الجديد من صناعة المحتوى العربي</span>
+        <h1>اصنع محتوى احترافياً بالذكاء الاصطناعي في ثوانٍ</h1>
+        <p>اكتب مقالات، منشورات تواصل اجتماعي، رسائل تسويقية، وأفكار فيديو إبداعية بضغطة زر وبأسلوب يناسب جمهورك.</p>
+        <a href="#generator" class="btn btn-primary btn-lg">ابدأ الإنشاء مجاناً</a>
+      </div>
+    </section>
+
+    <section id="generator" class="generator-section">
+      <div class="container">
+        <div class="generator-grid">
+          <!-- Controls -->
+          <div class="card control-panel">
+            <h2>إعدادات المحتوى</h2>
+
+            <div class="form-group">
+              <label for="contentType">نوع المحتوى</label>
+              <select id="contentType">
+                <option value="social">منشور تواصل اجتماعي</option>
+                <option value="article">مقالة قصيرة</option>
+                <option value="email">رسالة بريد إلكتروني تسويقية</option>
+                <option value="video">أفكار وسيناريو فيديو قصير</option>
+                <option value="ad">إعلان ترويجي جذاب</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="topic">موضوع أو فكرة المحتوى</label>
+              <textarea id="topic" rows="4" placeholder="مثال: إطلاق تطبيق جديد لإدارة الوقت والمهام للطلاب..."></textarea>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="tone">نبرة الأسلوب</label>
+                <select id="tone">
+                  <option value="professional">احترافي ورسمي</option>
+                  <option value="friendly">ودي وقريب من الجمهور</option>
+                  <option value="creative">إبداعي وملهم</option>
+                  <option value="persuasive">إقناعي وتسويقي</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="length">طول المحتوى</label>
+                <select id="length">
+                  <option value="short">قصير</option>
+                  <option value="medium" selected>متوسط</option>
+                  <option value="long">مفصل</option>
+                </select>
+              </div>
+            </div>
+
+            <button id="generateBtn" class="btn btn-primary btn-block">
+              <span class="btn-text">توليد المحتوى الآن</span>
+              <span class="loader hidden"></span>
+            </button>
+          </div>
+
+          <!-- Output -->
+          <div class="card output-panel">
+            <div class="output-header">
+              <h2>النتيجة المُولّدة</h2>
+              <div class="output-actions">
+                <button id="copyBtn" class="btn btn-outline btn-sm" disabled>نسخ النص</button>
+                <button id="downloadBtn" class="btn btn-outline btn-sm" disabled>تحميل TXT</button>
+              </div>
+            </div>
+            <div id="outputArea" class="output-area empty">
+              اختر نوع المحتوى واكتب فكرتك ثم اضغط على "توليد المحتوى الآن" لتظهر النتيجة هنا.
+            </div>
+            <div class="output-footer">
+              <span id="wordCount">الكلمات: 0</span>
+              <span id="charCount">الأحرف: 0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="features-section">
+      <div class="container">
+        <h2 class="section-title">لماذا مُبدع AI؟</h2>
+        <div class="features-grid">
+          <div class="card feature-card">
+            <div class="feature-icon">⚡</div>
+            <h3>سرعة فائقة</h3>
+            <p>احصل على نصوص جاهزة للنشر في لحظات بدلاً من قضاء ساعات في التفكير والصياغة.</p>
+          </div>
+          <div class="card feature-card">
+            <div class="feature-icon">🎯</div>
+            <h3>متعدد الأساليب</h3>
+            <p>تحكم في نبرة الخطاب وطول النص ليطابق هوية علامتك التجارية وجمهورك المستهدف.</p>
+          </div>
+          <div class="card feature-card">
+            <div class="feature-icon">💾</div>
+            <h3>حفظ تلقائي للسجل</h3>
+            <p>جميع نصوصك المُولّدة تُحفظ محلياً في متصفحك للرجوع إليها في أي وقت دون فقدانها.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="history" class="history-section">
+      <div class="container">
+        <div class="history-header">
+          <h2 class="section-title" style="margin-bottom:0;">سجل المحتوى السابق</h2>
+          <button id="clearHistoryBtn" class="btn btn-outline btn-sm">مسح السجل</button>
+        </div>
+        <div id="historyList" class="history-list">
+          <p class="muted">لا يوجد سجل محفوظ بعد.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>© 2027 مُبدع AI - جميع الحقوق محفوظة. جاهز للربط مع أي واجهة برمجة ذكاء اصطناعي (API).</p>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast hidden">تم النسخ بنجاح!</div>
+  <script src="script.js"></script>
+</body>
+</html>
