@@ -28,8 +28,8 @@ from telegram.ext import (
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 
-GITHUB_OWNER = "hsain682"
-GITHUB_REPO = "hussein9"
+GITHUB_OWNER = "pfk477ik-oss"
+GITHUB_REPO = "kkvbot5"
 GITHUB_BRANCH = "main"
 
 DEVELOPER = "@o_i1v"
