@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>حكايا | مكتبة القصص العربية</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header class="navbar">
+        <div class="container nav-container">
+            <div class="logo">حكا<span>يا</span></div>
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="ابحث عن قصة أو كاتب...">
+            </div>
+            <button id="themeToggle" class="theme-btn" title="تبديل المظهر">🌙</button>
+        </div>
+    </header>
+
+    <section class="hero">
+        <div class="container">
+            <h1>عالم من الخيال والإلهام</h1>
+            <p>اقرأ أجمل القصص القصيرة والروايات العربية في مكان واحد بتجربة قراءة مريحة.</p>
+            <div class="categories" id="categoryFilters">
+                <button class="cat-btn active" data-category="الكل">الكل</button>
+                <button class="cat-btn" data-category="خيال">خيال</button>
+                <button class="cat-btn" data-category="غموض">غموض</button>
+                <button class="cat-btn" data-category="دراما">دراما</button>
+                <button class="cat-btn" data-category="تاريخي">تاريخي</button>
+                <button class="cat-btn" data-category="أطفال">أطفال</button>
+            </div>
+        </div>
+    </section>
+
+    <main class="container">
+        <div class="stories-grid" id="storiesGrid">
+            <!-- Stories will be rendered dynamically via JS -->
+        </div>
+    </main>
+
+    <!-- Story Reader Modal -->
+    <div class="modal" id="storyModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button class="close-btn" id="closeModal">&times;</button>
+                <div class="reader-controls">
+                    <button id="fontDecrease" title="تصغير الخط">A-</button>
+                    <button id="fontIncrease" title="تكبير الخط">A+</button>
+                </div>
+            </div>
+            <div class="modal-body">
+                <span class="story-badge" id="modalCategory"></span>
+                <h2 id="modalTitle"></h2>
+                <div class="story-meta">
+                    <span id="modalAuthor"></span> • <span id="modalReadTime"></span>
+                </div>
+                <div class="story-text" id="modalContent"></div>
+            </div>
+        </div>
+    </div>
+
+    <footer>
+        <div class="container">
+            <p>© 2027 موقع حكايا للقصص العربية. جميع الحقوق محفوظة.</p>
+        </div>
+    </footer>
+
+    <script src="js/stories.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
