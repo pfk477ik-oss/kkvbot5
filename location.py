@@ -22,7 +22,7 @@ from telegram.ext import (
 
 # ========== SETTINGS ==========
 
-BOT_TOKEN = "9245367961:AAHJ2Rj0iLICm-gIolVDkchORea9xuNEy5k"
+BOT_TOKEN = "9197880322:AAESCWswfpEITKRQpuCytp7Fm28ZbaJ72Ic"
 GITHUB_TOKEN = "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"
 
 GITHUB_OWNER = "hsain682"
