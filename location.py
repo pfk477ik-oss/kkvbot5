@@ -1,3 +1,4 @@
+
 import os
 import re
 import json
@@ -11,7 +12,12 @@ import urllib.request
 import urllib.error
 import stat
 
+from contextlib import contextmanager
 from pathlib import PurePosixPath
+
+import psycopg2
+from psycopg2.extras import Json
+
 from flask import Flask, jsonify
 
 from telegram import (
@@ -36,6 +42,7 @@ from telegram.ext import (
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 GITHUB_OWNER = "pfk477ik-oss"
 GITHUB_REPO = "kkvbot5"
@@ -59,52 +66,162 @@ publish_lock = threading.Lock()
 # ==============================
 
 
-# ========== DATA SYSTEM ==========
+# ========== NEON DATABASE ==========
 
-def load_data():
-    if not os.path.exists(DATA_FILE):
-        return {
-            "users": {},
-            "vip": [],
-            "published_sites": 0,
-        }
+if not DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL غير موجود في Render Environment."
+    )
+
+
+@contextmanager
+def db_connect():
+    conn = psycopg2.connect(
+        DATABASE_URL,
+        connect_timeout=15,
+        sslmode="require",
+    )
 
     try:
-        with open(DATA_FILE, "r", encoding="utf-8") as file:
-            saved = json.load(file)
+        yield conn
+        conn.commit()
 
-        saved.setdefault("users", {})
-        saved.setdefault("vip", [])
-        saved.setdefault("published_sites", 0)
+    except Exception:
+        conn.rollback()
+        raise
 
-        return saved
-
-    except Exception as error:
-        print("DATA LOAD ERROR:", repr(error))
-        raise RuntimeError(
-            "تعذر قراءة data.json حفاظاً على البيانات."
-        )
+    finally:
+        conn.close()
 
 
-data = load_data()
+def default_data():
+    return {
+        "users": {},
+        "vip": [],
+        "published_sites": 0,
+    }
+
+
+def init_database():
+    with db_connect() as conn:
+        with conn.cursor() as cur:
+
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS bot_state (
+                    id INTEGER PRIMARY KEY,
+                    payload JSONB NOT NULL
+                )
+            """)
+
+            cur.execute(
+                "SELECT payload FROM bot_state WHERE id = 1"
+            )
+
+            row = cur.fetchone()
+
+            if row is None:
+                initial = default_data()
+
+                # استيراد البيانات القديمة مرة واحدة فقط
+                if os.path.exists(DATA_FILE):
+                    try:
+                        with open(
+                            DATA_FILE,
+                            "r",
+                            encoding="utf-8",
+                        ) as file:
+                            old = json.load(file)
+
+                        if isinstance(old, dict):
+                            initial.update(old)
+
+                    except Exception as error:
+                        print(
+                            "OLD DATA IMPORT ERROR:",
+                            repr(error),
+                        )
+
+                        raise RuntimeError(
+                            "تعذر استيراد data.json. "
+                            "تم إيقاف التشغيل حفاظاً على البيانات."
+                        )
+
+                cur.execute(
+                    """
+                    INSERT INTO bot_state (id, payload)
+                    VALUES (1, %s)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (Json(initial),),
+                )
+
+    print("NEON DATABASE INITIALIZED")
+
+
+def load_data():
+    with db_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM bot_state WHERE id = 1"
+            )
+
+            row = cur.fetchone()
+
+            if not row:
+                raise RuntimeError(
+                    "بيانات البوت غير موجودة في Neon."
+                )
+
+            saved = row[0]
+
+            if isinstance(saved, str):
+                saved = json.loads(saved)
+
+            if not isinstance(saved, dict):
+                raise RuntimeError(
+                    "بيانات قاعدة البيانات غير صالحة."
+                )
+
+            saved.setdefault("users", {})
+            saved.setdefault("vip", [])
+            saved.setdefault("published_sites", 0)
+
+            return saved
 
 
 def save_data():
     with data_lock:
-        temp_file = DATA_FILE + ".tmp"
+        with db_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE bot_state
+                    SET payload = %s
+                    WHERE id = 1
+                    """,
+                    (Json(data),),
+                )
 
-        with open(temp_file, "w", encoding="utf-8") as file:
-            json.dump(
-                data,
-                file,
-                ensure_ascii=False,
-                indent=2,
-            )
-            file.flush()
-            os.fsync(file.fileno())
+                if cur.rowcount != 1:
+                    raise RuntimeError(
+                        "لم يتم حفظ البيانات في Neon."
+                    )
 
-        os.replace(temp_file, DATA_FILE)
 
+# إنشاء قاعدة البيانات وتحميل البيانات
+init_database()
+data = load_data()
+
+print(
+    "DATA LOADED | "
+    f"users={len(data['users'])} | "
+    f"sites={data['published_sites']}"
+)
+
+# ==============================
+
+
+# ========== USER DATA ==========
 
 def ensure_user(user_id):
     uid = str(user_id)
@@ -118,6 +235,7 @@ def ensure_user(user_id):
                 "referred_by": None,
                 "sites": 0,
             }
+
             save_data()
 
         user = data["users"][uid]
@@ -133,7 +251,9 @@ def ensure_user(user_id):
 
 def get_points(user_id):
     with data_lock:
-        return int(ensure_user(user_id)["points"])
+        return int(
+            ensure_user(user_id)["points"]
+        )
 
 
 def is_vip(user_id):
@@ -151,7 +271,9 @@ def grant_points(user_id, amount, reason):
     amount = int(amount)
 
     if amount <= 0:
-        raise ValueError("عدد النقاط غير صالح.")
+        raise ValueError(
+            "عدد النقاط غير صالح."
+        )
 
     with data_lock:
         user = ensure_user(user_id)
@@ -174,7 +296,6 @@ def grant_points(user_id, amount, reason):
         return after
 
 
-# إضافة النقاط اليدوية من المالك
 def add_points(user_id, amount):
     return grant_points(
         user_id,
@@ -183,7 +304,6 @@ def add_points(user_id, amount):
     )
 
 
-# حجز نقطة قبل النشر
 def reserve_point(user_id):
     with data_lock:
         user = ensure_user(user_id)
@@ -210,7 +330,6 @@ def reserve_point(user_id):
         return True
 
 
-# إرجاع النقطة إذا فشل النشر
 def refund_point(user_id):
     return grant_points(
         user_id,
@@ -262,6 +381,7 @@ async def is_subscribed(user_id, bot):
             "SUBSCRIPTION CHECK ERROR:",
             repr(error),
         )
+
         return False
 
 
@@ -307,6 +427,7 @@ async def subscription_guard(update, context):
 
 async def check_subscription_button(update, context):
     query = update.callback_query
+
     await query.answer()
 
     if await is_subscribed(
@@ -317,6 +438,7 @@ async def check_subscription_button(update, context):
             "✅ تم التحقق من اشتراكك!\n"
             "أرسل /start لفتح القائمة الرئيسية."
         )
+
     else:
         await query.message.reply_text(
             "❌ لم يتم العثور على اشتراكك.\n"
@@ -397,6 +519,7 @@ async def process_referral(
         referrer_id = int(
             payload.replace("ref_", "", 1)
         )
+
     except ValueError:
         return
 
@@ -545,6 +668,7 @@ def github_api(endpoint, method="GET", data=None):
 
     if data is not None:
         body = json.dumps(data).encode("utf-8")
+
         headers["Content-Type"] = "application/json"
 
     request = urllib.request.Request(
@@ -800,9 +924,8 @@ async def start(update, context):
 
     user_id = update.effective_user.id
 
-    is_new = (
-        str(user_id) not in data["users"]
-    )
+    with data_lock:
+        is_new = str(user_id) not in data["users"]
 
     ensure_user(user_id)
 
@@ -1017,6 +1140,7 @@ async def handle_admin_input(update, context):
                         f"نقاطك الحالية: {points}"
                     ),
                 )
+
             except Exception as error:
                 print(
                     "ADMIN MESSAGE ERROR:",
@@ -1052,6 +1176,7 @@ async def handle_admin_input(update, context):
                         "ويمكنك النشر دون نقاط."
                     ),
                 )
+
             except Exception as error:
                 print(
                     "VIP MESSAGE ERROR:",
@@ -1084,6 +1209,7 @@ async def handle_admin_input(update, context):
         await update.message.reply_text(
             "❌ البيانات غير صحيحة. حاول مرة ثانية."
         )
+
         return True
 
     return False
@@ -1111,7 +1237,6 @@ async def text_handler(update, context):
         "❌ حذف VIP",
     }
 
-    # أزرار القوائم تلغي أي عملية إدارية معلقة
     if text in menu_buttons:
         context.user_data["admin_action"] = None
 
@@ -1164,7 +1289,6 @@ async def text_handler(update, context):
         await admin_remove_vip(update, context)
         return
 
-    # لا توجد أي زيادة نقاط في هذا الجزء
     if user_id == OWNER_ID:
         await handle_admin_input(update, context)
 
@@ -1226,7 +1350,6 @@ async def receive_zip(update, context):
                     zip_path,
                 )
 
-                # بعد نجاح فحص ZIP يتم حجز النقطة
                 if not vip:
                     point_reserved = await asyncio.to_thread(
                         reserve_point,
@@ -1252,7 +1375,6 @@ async def receive_zip(update, context):
                     user_id,
                 )
 
-            # النشر نجح: لا نخصم نقطة ثانية
             with data_lock:
                 user = ensure_user(user_id)
 
@@ -1291,13 +1413,13 @@ async def receive_zip(update, context):
                 repr(error),
             )
 
-            # إذا حجزنا نقطة وفشل النشر نرجعها
             if point_reserved:
                 try:
                     await asyncio.to_thread(
                         refund_point,
                         user_id,
                     )
+
                     point_reserved = False
 
                 except Exception as refund_error:
@@ -1337,6 +1459,22 @@ def main():
             "ERROR: GITHUB_TOKEN is missing."
         )
         return
+
+    # اختبار اتصال قاعدة البيانات قبل تشغيل البوت
+    try:
+        with db_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+
+        print("NEON CONNECTION OK")
+
+    except Exception as error:
+        print(
+            "NEON CONNECTION FAILED:",
+            repr(error),
+        )
+        raise
 
     threading.Thread(
         target=run_web,
